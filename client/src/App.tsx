@@ -20,6 +20,7 @@ import { Cotizaciones } from './paginas/Cotizaciones';
 import { CotizacionFormulario } from './paginas/CotizacionFormulario';
 import { CotizacionDetallePagina } from './paginas/CotizacionDetalle';
 import { Visitas } from './paginas/Visitas';
+import { VisitaCitaPagina } from './paginas/VisitaCita';
 import { Documentos } from './paginas/Documentos';
 import { DocumentoNuevo } from './paginas/DocumentoNuevo';
 import { DocumentoPagina } from './paginas/DocumentoPagina';
@@ -61,6 +62,7 @@ export function App() {
         <Route path="cotizaciones/:id" element={<CotizacionDetallePagina />} />
         <Route path="cotizaciones/:id/editar" element={<ConPermiso permiso="cotizaciones"><CotizacionFormulario /></ConPermiso>} />
         <Route path="visitas" element={<Visitas />} />
+        <Route path="visitas/:id/cita" element={<VisitaCitaPagina />} />
         <Route path="documentos" element={<Documentos />} />
         <Route path="documentos/nuevo" element={<DocumentoNuevo />} />
         <Route path="documentos/:id" element={<DocumentoPagina />} />

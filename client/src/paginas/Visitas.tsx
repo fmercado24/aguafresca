@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, MessageCircle, Phone, Trash2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, MessageCircle, Phone, Send, Trash2 } from 'lucide-react';
 import { api, useDatos } from '../api';
 import { useAvisos, useConfig, useSesion } from '../contexto';
 import { coordenadas, enlaceGoogleMaps } from '../componentes/MapaParcelas';
-import { correoValido, diaSemana, errorTelefono, fechaConDia, hora, mesLargo, plural, sumarDias, sumarMeses } from '../formato';
+import { correoValido, diaSemana, duracion, errorTelefono, fechaConDia, hora, mesLargo, plural, sumarDias, sumarMeses } from '../formato';
 import type { ClienteResumen, Cuenta, EstadoVisita, Parcela, Visita } from '../tipos';
 import { enlaceWhatsApp } from '../whatsapp';
 import {
@@ -35,6 +35,7 @@ interface Borrador {
   parcela_ids: number[];
   vendedor_id: number | null;
   estado: EstadoVisita;
+  lugar: string;
   notas: string;
   creado_por: number | null;
   agendada_por: string | null;
@@ -114,7 +115,7 @@ function FormularioVisita({ inicial, alCerrar, alGuardar }: { inicial: Borrador;
         </Campo>
         <Campo etiqueta="Duración" className="col-span-6 sm:col-span-2">
           <Selector value={b.duracion_min} onChange={(e) => cambiar('duracion_min', Number(e.target.value))}>
-            {[30, 60, 90, 120, 180].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutos` : m === 60 ? '1 hora' : `${m / 60} horas`.replace('.', ',')}</option>)}
+            {[30, 60, 90, 120, 180].map((m) => <option key={m} value={m}>{duracion(m)}</option>)}
           </Selector>
         </Campo>
 
@@ -176,8 +177,11 @@ function FormularioVisita({ inicial, alCerrar, alGuardar }: { inicial: Borrador;
             {ESTADOS.map((e) => <option key={e} value={e}>{ESTADOS_VISITA[e].etiqueta}</option>)}
           </Selector>
         </Campo>
-        <Campo etiqueta="Notas" className="col-span-6">
-          <AreaTexto rows={2} maxLength={3000} value={b.notas} onChange={(e) => cambiar('notas', e.target.value)} placeholder="Punto de encuentro, qué busca, resultado de la visita…" />
+        <Campo etiqueta="Lugar de encuentro" className="col-span-6" ayuda="Va en la cita que se envía al cliente. Puede pegar también un enlace de Google Maps.">
+          <Entrada maxLength={300} value={b.lugar} onChange={(e) => cambiar('lugar', e.target.value)} placeholder="Ej.: portón de acceso al fundo" />
+        </Campo>
+        <Campo etiqueta="Notas internas" className="col-span-6" ayuda="No se envían al cliente.">
+          <AreaTexto rows={2} maxLength={3000} value={b.notas} onChange={(e) => cambiar('notas', e.target.value)} placeholder="Qué busca, resultado de la visita…" />
         </Campo>
       </fieldset>
       </form>
@@ -188,7 +192,7 @@ function FormularioVisita({ inicial, alCerrar, alGuardar }: { inicial: Borrador;
 // ---------- Calendario ----------
 
 export function Visitas() {
-  const { hoy, plano } = useConfig();
+  const { hoy, plano, proyecto } = useConfig();
   // Para el enlace "Cómo llegar" (solo si el plano está georreferenciado).
   const parcelas = useDatos<Parcela[]>(plano?.georreferencia ? '/parcelas' : null);
   const ubicacionDe = (ids: number[]) => {
@@ -220,7 +224,7 @@ export function Visitas() {
 
   const nueva = (fecha: string, parcelaId?: number): Borrador => ({
     id: null, fecha, hora: '11:00', duracion_min: 60, nombre: '', telefono: '', email: '', cliente_id: null,
-    parcela_ids: parcelaId ? [parcelaId] : [], vendedor_id: usuario?.id ?? null, estado: 'programada', notas: '',
+    parcela_ids: parcelaId ? [parcelaId] : [], vendedor_id: usuario?.id ?? null, estado: 'programada', lugar: proyecto.ubicacion.slice(0, 300), notas: '',
     creado_por: null, agendada_por: null,
   });
 
@@ -315,12 +319,13 @@ export function Visitas() {
               {delDia.map((v) => {
                 const telefono = v.telefono.replace(/\D/g, '');
                 const ubicacion = ubicacionDe(v.parcela_ids);
+                const vigente = v.estado === 'programada' || v.estado === 'confirmada';
                 return (
                   <li key={v.id} className="px-4 py-3">
                     <button
                       onClick={() => setEditando({
                         id: v.id, fecha: v.inicio.slice(0, 10), hora: hora(v.inicio), duracion_min: v.duracion_min, nombre: v.nombre, telefono: v.telefono,
-                        email: v.email, cliente_id: v.cliente_id, parcela_ids: v.parcela_ids, vendedor_id: v.vendedor_id, estado: v.estado, notas: v.notas,
+                        email: v.email, cliente_id: v.cliente_id, parcela_ids: v.parcela_ids, vendedor_id: v.vendedor_id, estado: v.estado, lugar: v.lugar, notas: v.notas,
                         creado_por: v.creado_por, agendada_por: v.agendada_por,
                       })}
                       className="block w-full text-left"
@@ -335,11 +340,12 @@ export function Visitas() {
                       <div className="mt-1 text-xs text-stone-600">
                         {v.parcelas.length > 0 && <div>Parcelas de interés: {v.parcelas.join(', ')}</div>}
                         {v.vendedor && <div>Atiende: {v.vendedor}</div>}
+                        {v.lugar && <div>Encuentro: {v.lugar}</div>}
                         {v.agendada_por && <div>Agendada por: {v.agendada_por}</div>}
                         {v.notas && <div className="mt-1 whitespace-pre-line text-stone-700">{v.notas}</div>}
                       </div>
                     </button>
-                    {(v.telefono || ubicacion) && (
+                    {(v.telefono || ubicacion || vigente) && (
                       <div className="mt-2 flex flex-wrap gap-3 text-xs">
                         {v.telefono && <a href={`tel:${v.telefono.replace(/\s/g, '')}`} className="inline-flex items-center gap-1 font-medium text-marca-700 hover:underline"><Phone className="size-3.5" />{v.telefono}</a>}
                         {telefono.length >= 9 && (
@@ -347,6 +353,9 @@ export function Visitas() {
                         )}
                         {ubicacion && (
                           <a href={enlaceGoogleMaps(ubicacion)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-marca-700 hover:underline"><MapPin className="size-3.5" />Cómo llegar</a>
+                        )}
+                        {vigente && (
+                          <Link to={`/visitas/${v.id}/cita`} className="inline-flex items-center gap-1 font-medium text-marca-700 hover:underline"><Send className="size-3.5" />Enviar cita</Link>
                         )}
                       </div>
                     )}

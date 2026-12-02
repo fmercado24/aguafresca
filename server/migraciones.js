@@ -374,4 +374,9 @@ export const MIGRACIONES = [
   DROP TABLE usuarios;
   ALTER TABLE usuarios_nuevo RENAME TO usuarios;
   `,
+
+  // 9. Lugar de encuentro de cada visita, para la cita que se envía al cliente.
+  `
+  ALTER TABLE visitas ADD COLUMN lugar TEXT NOT NULL DEFAULT '';
+  `,
 ];

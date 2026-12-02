@@ -396,6 +396,34 @@ test('visitas: agenda por rango de fechas', async () => {
   ok(await abogado('DELETE', `/visitas/${id}`));
 });
 
+test('visitas: la cita para el cliente trae el lugar de encuentro, quién atiende y su teléfono', async () => {
+  const manana = sumarDias(HOY, 1);
+  const previa = ok(await admin('GET', '/config'));
+  ok(await admin('PUT', '/config/empresa', { empresa: { ...previa.empresa, telefono: '+56 61 222 3344' }, proyecto: previa.proyecto }));
+  const id = ok(await abogado('POST', '/visitas', {
+    inicio: `${manana}T11:30`, nombre: 'Familia Soto', telefono: '+56 9 8765 4321', lugar: 'Portón de acceso', notas: 'Nota interna', parcela_ids: [parcelaB],
+  }), 201).id;
+  // Sin teléfono en sus datos personales, se da el de la empresa.
+  let cita = ok(await contador('GET', `/visitas/${id}`));
+  assert.equal(cita.lugar, 'Portón de acceso');
+  assert.equal(cita.vendedor, 'Luis Díaz');
+  assert.deepEqual(cita.parcelas, ['2']);
+  assert.equal(cita.telefono_contacto, ok(await admin('GET', '/config')).empresa.telefono);
+  assert.ok(cita.telefono_contacto);
+  assert.equal(cita.datos_personales, undefined, 'de los datos personales solo sale el teléfono');
+  // Con su teléfono, se da el de quien atiende.
+  const datos = ok(await abogado('GET', '/auth/datos-personales'));
+  ok(await abogado('PUT', '/auth/datos-personales', { ...datos, telefono: '+56 9 1111 2222' }));
+  cita = ok(await contador('GET', `/visitas/${id}`));
+  assert.equal(cita.telefono_contacto, '+56 9 1111 2222');
+  assert.equal((await contador('GET', '/visitas/99999')).estado, 404);
+  assert.equal((await abogado('PUT', `/visitas/${id}`, { inicio: `${manana}T11:30`, nombre: 'X', lugar: 'a'.repeat(301) })).estado, 400);
+  // Se deja todo como estaba.
+  ok(await abogado('PUT', '/auth/datos-personales', datos));
+  ok(await admin('PUT', '/config/empresa', { empresa: previa.empresa, proyecto: previa.proyecto }));
+  ok(await abogado('DELETE', `/visitas/${id}`));
+});
+
 const tablaDe = (d) => ({
   precio: d.venta.precio,
   pie: d.venta.pie,
@@ -1179,6 +1207,32 @@ test('documentos: el encabezado dice siempre "Punta Arenas" junto a la fecha', a
   assert.equal(aplicarCorrecciones().length, 0, 'una sola vez');
 });
 
+test('super administrador: modifica los datos personales de las cuentas de los dueños', async () => {
+  const cuentas = ok(await admin('GET', '/usuarios'));
+  const de = (u) => cuentas.find((c) => c.usuario === u).id;
+  const ruta = `/usuarios/${de('pmercado')}/datos-personales`;
+  const previos = ok(await contador('GET', '/auth/datos-personales'));
+  assert.deepEqual(ok(await admin('GET', ruta)), previos);
+  // Se guardan en esa cuenta (y no en la de quien los cambia), con las mismas validaciones.
+  assert.equal(ok(await admin('PUT', ruta, { ...previos, telefono: '+56 9 3333 4444', cargo: 'gerente' })).cambios, 2);
+  const nuevos = ok(await contador('GET', '/auth/datos-personales'));
+  assert.deepEqual([nuevos.telefono, nuevos.cargo], ['+56 9 3333 4444', 'gerente']);
+  assert.equal(ok(await admin('PUT', ruta, nuevos)).cambios, 0);
+  assert.equal((await admin('PUT', ruta, { ...nuevos, rut: '15.678.901-0' })).estado, 400, 'RUT inválido');
+  // En el registro queda quién lo cambió, en qué cuenta y qué campos, sin los datos.
+  const entrada = ok(await admin('GET', '/bitacora')).find((e) => e.accion === 'datos_personales');
+  assert.equal(entrada.cuenta, 'admin');
+  assert.match(entrada.detalle, /^Actualizó los datos personales de "pmercado": Cargo en la empresa, Teléfono$/);
+  // Solo el super administrador, y solo en las cuentas de los dueños.
+  for (const otro of [abogado, contador]) {
+    assert.equal((await otro('GET', ruta)).estado, 403);
+    assert.equal((await otro('PUT', ruta, nuevos)).estado, 403);
+  }
+  assert.equal((await admin('GET', `/usuarios/${de('admin')}/datos-personales`)).estado, 409);
+  assert.equal((await admin('GET', '/usuarios/99999/datos-personales')).estado, 404);
+  ok(await admin('PUT', ruta, previos));
+});
+
 test('super administrador: bloquea cuentas, cierra sesiones, ve el estado del sistema y descarga respaldos', async () => {
   const cuentas = ok(await admin('GET', '/usuarios'));
   const ldiaz = cuentas.find((c) => c.usuario === 'ldiaz');
@@ -1207,7 +1261,7 @@ test('super administrador: bloquea cuentas, cierra sesiones, ve el estado del si
 
   // Estado del sistema.
   const estado = ok(await admin('GET', '/sistema/estado'));
-  assert.equal(estado.base.migracion, 8);
+  assert.equal(estado.base.migracion, 9);
   assert.ok(estado.base.registros.parcelas > 0);
   assert.deepEqual(estado.cuentas.map((c) => c.perfil), ['Super administrador', 'Usuario', 'Administrador']);
   assert.ok(estado.correcciones.length >= 5 && estado.correcciones.every((c) => c.titulo));

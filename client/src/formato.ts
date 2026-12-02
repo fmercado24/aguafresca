@@ -73,6 +73,9 @@ export function mesLargo(mes: string): string {
 
 export const hora = (fechaHora: string) => fechaHora.slice(11, 16);
 
+/** 30 → '30 minutos', 60 → '1 hora', 90 → '1,5 horas' */
+export const duracion = (min: number) => (min < 60 ? `${min} minutos` : min === 60 ? '1 hora' : `${min / 60} horas`.replace('.', ','));
+
 /** Fecha de registro que viene de la base ('AAAA-MM-DD HH:MM:SS', UTC) → 'dd-mm-aaaa' */
 export const fechaRegistro = (s: string | null | undefined) => (s ? fecha(s.slice(0, 10)) : '—');
 

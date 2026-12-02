@@ -47,27 +47,51 @@ rutasAuth.post('/auth/password', autenticar, (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- Datos personales de los dueños (cada uno los suyos) ----------
+// ---------- Datos personales de los dueños (cada uno los suyos; el super administrador, los de ambos) ----------
+
+const leerDatosPersonales = (id) => datosPersonalesDe(db.get('SELECT datos_personales FROM usuarios WHERE id = ?', id));
+
+/** Guarda los datos personales de una cuenta y devuelve cuántos campos cambiaron. `de` la nombra si los cambia otra persona. */
+function guardarDatosPersonales(req, id, de = '') {
+  const especiales = { rut: rut(), telefono: telefono(), email: correo() };
+  const d = leer(req.body, Object.fromEntries(Object.keys(CAMPOS_PERSONALES).map((k) => [k, especiales[k] ?? texto({ max: k === 'direccion' ? 200 : 120 })])));
+  const actual = leerDatosPersonales(id);
+  const cambiados = Object.keys(CAMPOS_PERSONALES).filter((k) => d[k] !== actual[k]);
+  if (!cambiados.length) return 0;
+  db.tx(() => {
+    db.run('UPDATE usuarios SET datos_personales = ? WHERE id = ?', JSON.stringify(d), id);
+    // En el registro solo se anota qué campos cambiaron, no los datos personales en sí.
+    registrar(req.usuario.id, {
+      accion: 'datos_personales', entidad: 'usuario', entidadId: id,
+      detalle: `Actualizó ${de ? `los datos personales de "${de}"` : 'sus datos personales'}: ${cambiados.map((k) => CAMPOS_PERSONALES[k]).join(', ')}`,
+    });
+  });
+  return cambiados.length;
+}
 
 rutasAuth.get('/auth/datos-personales', autenticar, requiere('datos_personales'), (req, res) => {
-  res.json(datosPersonalesDe(db.get('SELECT datos_personales FROM usuarios WHERE id = ?', req.usuario.id)));
+  res.json(leerDatosPersonales(req.usuario.id));
 });
 
 rutasAuth.put('/auth/datos-personales', autenticar, requiere('datos_personales'), (req, res) => {
-  const especiales = { rut: rut(), telefono: telefono(), email: correo() };
-  const d = leer(req.body, Object.fromEntries(Object.keys(CAMPOS_PERSONALES).map((k) => [k, especiales[k] ?? texto({ max: k === 'direccion' ? 200 : 120 })])));
-  const actual = datosPersonalesDe(db.get('SELECT datos_personales FROM usuarios WHERE id = ?', req.usuario.id));
-  const cambiados = Object.keys(CAMPOS_PERSONALES).filter((k) => d[k] !== actual[k]);
-  if (!cambiados.length) return res.json({ ok: true, cambios: 0 });
-  db.tx(() => {
-    db.run('UPDATE usuarios SET datos_personales = ? WHERE id = ?', JSON.stringify(d), req.usuario.id);
-    // En el registro solo se anota qué campos cambiaron, no los datos personales en sí.
-    registrar(req.usuario.id, {
-      accion: 'datos_personales', entidad: 'usuario', entidadId: req.usuario.id,
-      detalle: `Actualizó sus datos personales: ${cambiados.map((k) => CAMPOS_PERSONALES[k]).join(', ')}`,
-    });
-  });
-  res.json({ ok: true, cambios: cambiados.length });
+  res.json({ ok: true, cambios: guardarDatosPersonales(req, req.usuario.id) });
+});
+
+// Solo las cuentas de los dueños tienen datos personales.
+function cuentaDeDueno(req) {
+  const u = db.get('SELECT id, usuario, rol FROM usuarios WHERE id = ?', idDe(req.params.id));
+  if (!u) throw new ErrorApp('La cuenta no existe', 404);
+  if (!ROLES_DUENOS.includes(u.rol)) throw new ErrorApp('Esta cuenta no tiene datos personales: solo los tienen las de los dueños', 409);
+  return u;
+}
+
+rutasAuth.get('/usuarios/:id/datos-personales', autenticar, requiere('administracion'), (req, res) => {
+  res.json(leerDatosPersonales(cuentaDeDueno(req).id));
+});
+
+rutasAuth.put('/usuarios/:id/datos-personales', autenticar, requiere('administracion'), (req, res) => {
+  const u = cuentaDeDueno(req);
+  res.json({ ok: true, cambios: guardarDatosPersonales(req, u.id, u.usuario) });
 });
 
 // ---------- Cuentas (son siempre tres; aquí solo se editan) ----------

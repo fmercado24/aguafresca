@@ -3,6 +3,8 @@ import { db, insertar, actualizar } from '../db.js';
 import { esFecha } from '../lib/fechas.js';
 import { requiere, puede, PERFILES } from '../auth.js';
 import { avisarVisita } from '../lib/avisos.js';
+import { leerSeccion } from '../lib/configuracion.js';
+import { datosPersonalesDe } from '../lib/datos-personales.js';
 import { ErrorApp, leer, texto, entero, fechaHora, opcion, idDe, telefono, correo } from '../lib/validar.js';
 
 export const rutasVisitas = Router();
@@ -18,6 +20,7 @@ const esquema = {
   cliente_id: entero({ min: 1 }),
   vendedor_id: entero({ min: 1 }),
   estado: opcion(ESTADOS),
+  lugar: texto({ max: 300 }),
   notas: texto({ max: 3000 }),
 };
 
@@ -29,25 +32,36 @@ function leerVisita(cuerpo) {
   return d;
 }
 
+function listarVisitas(condicion, ...valores) {
+  const numeros = new Map(db.all('SELECT id, numero FROM parcelas').map((p) => [p.id, p.numero]));
+  return db.all(
+    `SELECT vi.*, u.nombre AS vendedor, uc.nombre AS creador_nombre, uc.rol AS creador_rol
+       FROM visitas vi LEFT JOIN usuarios u ON u.id = vi.vendedor_id
+       LEFT JOIN usuarios uc ON uc.id = vi.creado_por
+      WHERE ${condicion}
+      ORDER BY vi.inicio, vi.id`,
+    ...valores,
+  ).map(({ creador_nombre, creador_rol, ...v }) => {
+    const parcela_ids = JSON.parse(v.parcela_ids).filter((id) => numeros.has(id));
+    // "Agendada por Luis Díaz (Usuario)"
+    const agendada_por = creador_nombre ? `${creador_nombre} (${PERFILES[creador_rol] ?? creador_rol})` : null;
+    return { ...v, parcela_ids, parcelas: parcela_ids.map((id) => numeros.get(id)), agendada_por };
+  });
+}
+
 rutasVisitas.get('/visitas', (req, res) => {
   const desde = esFecha(req.query.desde) ? req.query.desde : '0000-01-01';
   const hasta = esFecha(req.query.hasta) ? req.query.hasta : '9999-12-31';
-  const numeros = new Map(db.all('SELECT id, numero FROM parcelas').map((p) => [p.id, p.numero]));
-  res.json(
-    db.all(
-      `SELECT vi.*, u.nombre AS vendedor, uc.nombre AS creador_nombre, uc.rol AS creador_rol
-         FROM visitas vi LEFT JOIN usuarios u ON u.id = vi.vendedor_id
-         LEFT JOIN usuarios uc ON uc.id = vi.creado_por
-        WHERE substr(vi.inicio, 1, 10) BETWEEN ? AND ?
-        ORDER BY vi.inicio, vi.id`,
-      desde, hasta,
-    ).map(({ creador_nombre, creador_rol, ...v }) => {
-      const parcela_ids = JSON.parse(v.parcela_ids).filter((id) => numeros.has(id));
-      // "Agendada por Luis Díaz (Usuario)"
-      const agendada_por = creador_nombre ? `${creador_nombre} (${PERFILES[creador_rol] ?? creador_rol})` : null;
-      return { ...v, parcela_ids, parcelas: parcela_ids.map((id) => numeros.get(id)), agendada_por };
-    }),
-  );
+  res.json(listarVisitas('substr(vi.inicio, 1, 10) BETWEEN ? AND ?', desde, hasta));
+});
+
+// Una visita, con el teléfono que se le da al cliente en la cita: el de quien atiende (sus datos personales en
+// Mi cuenta) o, si no lo tiene, el de la empresa.
+rutasVisitas.get('/visitas/:id', (req, res) => {
+  const [visita] = listarVisitas('vi.id = ?', idDe(req.params.id));
+  if (!visita) throw new ErrorApp('La visita no existe', 404);
+  const atiende = db.get('SELECT datos_personales FROM usuarios WHERE id = ?', visita.vendedor_id);
+  res.json({ ...visita, telefono_contacto: datosPersonalesDe(atiende).telefono || leerSeccion('empresa').telefono });
 });
 
 // Quien no puede modificar todas las visitas (el usuario) agenda a su nombre y solo cambia las que agendó.

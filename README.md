@@ -71,10 +71,10 @@ El sistema tiene **exactamente tres cuentas**; no se crean ni se eliminan desde 
 | Tabla de amortización · datos contables (tasas, corregir o anular pagos, anular ventas) · envío programado de cartas | ✓ | ✓ | |
 | Datos de la empresa y el proyecto · correo para enviar cartas · firma del representante | ✓ | ✓ | |
 | Parcelas: crear, manzanas y códigos, editar el mapa, cargar el plano · Google Earth | ✓ | ✓ | |
-| Cuentas: nombres, restablecer contraseñas, **bloquear o reactivar** y **cerrar sesiones** · eliminar clientes | ✓ | | |
+| Cuentas: nombres, restablecer contraseñas, **datos personales de los dueños**, **bloquear o reactivar** y **cerrar sesiones** · eliminar clientes | ✓ | | |
 | **Sistema**: estado de la instalación, **respaldos de la base desde la web**, correcciones automáticas aplicadas | ✓ | | |
 | Registro de cambios | todos los cambios | los de los dueños y del sistema | los de los dueños y del sistema |
-| Datos personales para los documentos legales (cada uno los suyos) | | ✓ | ✓ |
+| Datos personales para los documentos legales | los de los dos dueños | los suyos | los suyos |
 | Avisos de visitas en la campana | | ✓ | ✓ |
 
 El super administrador puede todo lo del administrador y, además, las cuentas y el sistema. Una cuenta **bloqueada** no puede
@@ -103,7 +103,8 @@ Cada persona cambia su propia contraseña en **Configuración → Mi cuenta**.
 
 En **Configuración → Mi cuenta → Mis datos personales**, `ldiaz` y `pmercado` completan su nombre completo, RUT, nacionalidad,
 estado civil, profesión, cargo, domicilio, teléfono y correo (con confirmación "antes → después"; en el registro de cambios queda
-qué campos cambiaron, no los datos). Con eso los documentos se completan solos:
+qué campos cambiaron, no los datos). El super administrador también puede modificarlos, en **Configuración → Cuentas → Datos
+personales**. Con eso los documentos se completan solos:
 
 - **Representante legal**: en *Configuración → Empresa y proyecto* el super administrador elige si el representante es uno de los dueños.
   Si lo es, la comparecencia y la firma de la promesa toman sus datos (`{{representante.nombre}}`, `{{representante.rut}}`,
@@ -178,7 +179,12 @@ de la N° 51 a la N° 106").
 
 ### Visitas y avisos
 
-Cada visita dice **quién la agendó** (por ejemplo, "Luis Díaz (Abogado)") y quién la atiende. Los dueños reciben avisos en la
+En las visitas programadas o confirmadas, **Enviar cita** abre la cita para el cliente: fecha, hora, lugar de encuentro, parcelas,
+enlace a Google Maps de la primera parcela, quién atiende y su teléfono. Se envía por **WhatsApp** (texto listo) o se guarda en
+**PDF** ("Visita - <cliente>"). El teléfono es el de quien atiende (*Mi cuenta*) o, si no lo tiene, el de la empresa. El lugar de
+encuentro parte con la ubicación del proyecto y se puede cambiar en cada visita; las **notas son internas** y no van en la cita.
+
+Cada visita dice **quién la agendó** (por ejemplo, "Luis Díaz (Usuario)") y quién la atiende. Los dueños reciben avisos en la
 **campana** (arriba): cuando el otro agenda, reprograma, cancela o elimina una visita, y un recordatorio de las visitas de las
 próximas 24 horas y otro **una hora antes**. Además, el administrador recibe las ventas que informa el usuario y el resumen del envío
 programado de cartas, y el usuario se entera cuando su venta quedó registrada o fue rechazada. Tocar un aviso abre lo que

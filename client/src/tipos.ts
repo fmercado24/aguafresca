@@ -455,10 +455,18 @@ export interface Visita {
   vendedor_id: number | null;
   vendedor: string | null;
   estado: EstadoVisita;
+  /** Lugar de encuentro (va en la cita que se envía al cliente). */
+  lugar: string;
+  /** Notas internas: no van en la cita. */
   notas: string;
   creado_por: number | null;
   /** "Luis Díaz (Usuario)" */
   agendada_por: string | null;
+}
+
+/** Una visita con el teléfono que se le da al cliente: el de quien atiende o, si no tiene, el de la empresa. */
+export interface VisitaDetalle extends Visita {
+  telefono_contacto: string;
 }
 
 /** Aviso de la campana. */

@@ -93,14 +93,14 @@ export const PERFILES = { superadmin: 'Super administrador', admin: 'Administrad
 //   empresa          datos sensibles de la empresa y el proyecto; correo para enviar cartas
 //   parcelas         crear parcelas, sectores y códigos, editar el mapa
 //   precios          cambiar el precio de lista de las parcelas (una o en bloque)
-//   administracion   contraseñas, nombres y bloqueo de las cuentas, registro de cambios completo, eliminar clientes
+//   administracion   contraseñas, nombres, datos personales y bloqueo de las cuentas, registro de cambios completo, eliminar clientes
 //   sistema          estado del sistema y respaldos de la base de datos desde la web
 //   plantillas       modificar las plantillas de documentos legales
 //   amortizacion     modificar la tabla de amortización de una venta
 //   contabilidad     tasas de interés y mora, corregir o anular pagos, anular ventas, envío programado de cartas
 // Los dueños (ldiaz y pmercado) tienen además:
 //   registro_duenos  ver el registro de los cambios que hacen los dueños
-//   datos_personales completar sus datos personales, que se usan en los documentos legales
+//   datos_personales completar sus propios datos personales, que se usan en los documentos legales
 //   avisos_visitas   avisos en la aplicación de las visitas agendadas
 export const PERMISOS = {
   // Super administrador (cuenta admin): todo, más las cuentas, el registro completo, el estado del sistema y los respaldos.

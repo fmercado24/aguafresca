@@ -166,6 +166,7 @@ db.tx(() => {
     insertar('visitas', {
       inicio: `${sumarDias(HOY, dias)}T${hora}`, duracion_min: 60, nombre, telefono,
       parcela_ids: JSON.stringify(lotes.map((l) => parcelas[l])), vendedor_id: por, creado_por: por, estado, notas,
+      lugar: 'Portón de acceso al fundo',
     });
   visita(patricio, -7, '11:00', 'Marcela Ibáñez', '+56 9 5550 0301', ['I-2', 'I-4'], 'no_asistio', 'Avisó tarde; pidió reagendar.');
   visita(luis, -3, '16:00', 'Familia Castro Lagos', '+56 9 5550 0202', ['I-14', 'I-16'], 'realizada', 'Les gustó el lote I-14. Evaluarán financiamiento.');

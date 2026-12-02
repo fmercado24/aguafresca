@@ -373,7 +373,7 @@ function ParametrosCredito() {
 // ---------- Las tres cuentas (super administrador) ----------
 
 const QUE_PUEDE: Record<string, string> = {
-  superadmin: 'Todo lo del administrador y, además, las cuentas (nombres, contraseñas, bloqueo y sesiones abiertas), el registro de cambios completo, eliminar clientes, el estado del sistema y los respaldos de la base de datos.',
+  superadmin: 'Todo lo del administrador y, además, las cuentas (nombres, contraseñas, datos personales, bloqueo y sesiones abiertas), el registro de cambios completo, eliminar clientes, el estado del sistema y los respaldos de la base de datos.',
   admin: 'Dueño. Clientes, cotizaciones, ventas y pagos; tabla de amortización, datos contables, precios, mapa y parcelas; datos de la empresa, correo de envío y envío programado de cartas; plantillas de documentos. Ve el registro de cambios de los dueños.',
   usuario: 'Dueño. Ve toda la información (ventas, deudas, cobranza, ingresos) sin registrar nada de dinero. Cotiza e informa al administrador las ventas que cierra; completa los datos esenciales de los clientes; agenda visitas a su nombre; confecciona cartas y promesas, y ve el registro de cambios de los dueños.',
 };
@@ -384,6 +384,7 @@ function Cuentas() {
   const idForm = useId();
   const consulta = useDatos<Cuenta[]>('/usuarios');
   const [editando, setEditando] = useState<{ cuenta: Cuenta; nombre: string; password: string; repetida: string } | null>(null);
+  const [datosDe, setDatosDe] = useState<Cuenta | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   async function guardar(e: FormEvent) {
@@ -474,12 +475,13 @@ function Cuentas() {
                     <div className="mt-1 text-xs text-stone-500">{QUE_PUEDE[c.rol ?? '']}</div>
                     {c.datos && (
                       <div className={`mt-1 text-xs ${c.datos.completos === c.datos.total ? 'text-green-800' : 'text-amber-800'}`}>
-                        Datos personales para documentos: {c.datos.completos} de {c.datos.total} completos (los ingresa {c.usuario} en Mi cuenta).
+                        Datos personales para documentos: {c.datos.completos} de {c.datos.total} completos (los ingresa {c.usuario} en Mi cuenta, o usted aquí).
                       </div>
                     )}
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
                     <Boton chico variante="secundario" icono={Pencil} onClick={() => setEditando({ cuenta: c, nombre: c.nombre, password: '', repetida: '' })}>Editar</Boton>
+                    {c.datos && <Boton chico variante="secundario" icono={UserRound} onClick={() => setDatosDe(c)}>Datos personales</Boton>}
                     {c.activo !== 0 && (c.sesiones ?? 0) > (c.id === yo?.id ? 1 : 0) && (
                       <Boton chico variante="fantasma" icono={LogOut} onClick={() => cerrarSesiones(c)}>Cerrar sesiones</Boton>
                     )}
@@ -526,6 +528,12 @@ function Cuentas() {
               </Campo>
             )}
           </form>
+        </Modal>
+      )}
+
+      {datosDe && (
+        <Modal abierto alCerrar={() => setDatosDe(null)} titulo={`Datos personales de “${datosDe.usuario}”`} ancho="lg">
+          <DatosPersonalesDeCuenta cuenta={datosDe} alGuardar={() => { setDatosDe(null); consulta.recargar(); }} />
         </Modal>
       )}
     </div>
@@ -862,7 +870,14 @@ function MisDatosPersonales() {
   return <Carga consulta={consulta}>{(d) => <FormularioDatosPersonales guardados={d} alGuardar={consulta.recargar} />}</Carga>;
 }
 
-function FormularioDatosPersonales({ guardados, alGuardar }: { guardados: DatosPersonales; alGuardar: () => void }) {
+/** El super administrador modifica los datos personales de la cuenta de un dueño. */
+function DatosPersonalesDeCuenta({ cuenta, alGuardar }: { cuenta: Cuenta; alGuardar: () => void }) {
+  const consulta = useDatos<DatosPersonales>(`/usuarios/${cuenta.id}/datos-personales`);
+  return <Carga consulta={consulta}>{(d) => <FormularioDatosPersonales guardados={d} alGuardar={alGuardar} cuenta={cuenta} />}</Carga>;
+}
+
+/** Sin `cuenta`, los datos propios (Mi cuenta); con `cuenta`, los de otra persona (super administrador). */
+function FormularioDatosPersonales({ guardados, alGuardar, cuenta }: { guardados: DatosPersonales; alGuardar: () => void; cuenta?: Cuenta }) {
   const { usuario, recargarConfig } = useSesion();
   const config = useConfig();
   const avisos = useAvisos();
@@ -871,8 +886,8 @@ function FormularioDatosPersonales({ guardados, alGuardar }: { guardados: DatosP
   const [d, setD] = useState(inicial);
   const [guardando, setGuardando] = useState(false);
   const cambios = listarCambios(inicial, d, ETIQUETAS_PERSONALES);
-  const prefijo = usuario?.usuario ?? 'ldiaz';
-  const esRepresentante = config.empresa.representante_cuenta === usuario?.usuario;
+  const prefijo = cuenta?.usuario ?? usuario?.usuario ?? 'ldiaz';
+  const esRepresentante = config.empresa.representante_cuenta === prefijo;
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
@@ -882,18 +897,18 @@ function FormularioDatosPersonales({ guardados, alGuardar }: { guardados: DatosP
     if (errTel) return avisos.error(errTel);
     if (!correoValido(d.email)) return avisos.error('Revise el correo electrónico (ej.: nombre@dominio.cl)');
     if (!(await avisos.confirmar({
-      titulo: 'Confirmar cambios en sus datos personales',
+      titulo: cuenta ? `Confirmar cambios en los datos personales de “${prefijo}”` : 'Confirmar cambios en sus datos personales',
       mensaje: (
         <ListaCambios
           cambios={cambios}
-          nota={`Se usarán en los documentos que se confeccionen desde ahora${esRepresentante ? ', incluida la comparecencia de las promesas, porque usted es el representante legal' : ''}. Los documentos ya emitidos no cambian.`}
+          nota={`Se usarán en los documentos que se confeccionen desde ahora${esRepresentante ? `, incluida la comparecencia de las promesas, porque ${cuenta ? 'esta cuenta es la del' : 'usted es el'} representante legal` : ''}. Los documentos ya emitidos no cambian.`}
         />
       ),
       confirmar: 'Sí, guardar',
     }))) return;
     setGuardando(true);
     try {
-      await api.put('/auth/datos-personales', d);
+      await api.put(cuenta ? `/usuarios/${cuenta.id}/datos-personales` : '/auth/datos-personales', d);
       await recargarConfig();
       avisos.ok('Datos personales guardados');
       alGuardar();
@@ -913,14 +928,13 @@ function FormularioDatosPersonales({ guardados, alGuardar }: { guardados: DatosP
     );
   };
 
-  return (
-    <form onSubmit={guardar} className="space-y-4">
-      <Tarjeta titulo={<span className="flex items-center gap-2"><UserRound className="size-4" /> Mis datos personales</span>}>
+  const campos = (
+    <>
         <p className="mb-3 text-sm text-stone-600">
           Se usan para completar solos los documentos legales: en las plantillas son los datos {`{{${prefijo}.nombre}}`}, {`{{${prefijo}.rut}}`}, etc.
           {esRepresentante
-            ? ' Además, la empresa lo designó representante legal: estos datos completan la comparecencia y la firma de las promesas de compraventa.'
-            : ' Si la empresa lo designa representante legal, también completarán la comparecencia de las promesas.'}
+            ? ` Además, la empresa ${cuenta ? 'designó a esta cuenta' : 'lo designó'} representante legal: estos datos completan la comparecencia y la firma de las promesas de compraventa.`
+            : ` Si la empresa ${cuenta ? 'designa a esta cuenta' : 'lo designa'} representante legal, también completarán la comparecencia de las promesas.`}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           {campo('nombre_completo', { className: 'sm:col-span-2', placeholder: 'Nombres y apellidos, como en la cédula de identidad', autoComplete: 'name' })}
@@ -936,7 +950,12 @@ function FormularioDatosPersonales({ guardados, alGuardar }: { guardados: DatosP
           {campo('email', { type: 'email', className: 'sm:col-span-2', autoComplete: 'email' })}
         </div>
         <datalist id={idLista}>{ESTADOS_CIVILES.map((x) => <option key={x} value={x} />)}</datalist>
-      </Tarjeta>
+    </>
+  );
+
+  return (
+    <form onSubmit={guardar} className="space-y-4">
+      {cuenta ? campos : <Tarjeta titulo={<span className="flex items-center gap-2"><UserRound className="size-4" /> Mis datos personales</span>}>{campos}</Tarjeta>}
       <BarraGuardar cambios={cambios.length} guardando={guardando} alDescartar={() => setD(inicial)} />
     </form>
   );
