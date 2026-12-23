@@ -482,6 +482,19 @@ respaldar_ahora() {
   respaldo_cli || error "No se pudo completar el respaldo (el detalle está arriba)."
 }
 
+# ¿Esta terminal es una conexión por SSH? Con sudo se pierde SSH_CONNECTION: entonces se busca en los procesos de los
+# que viene este (sudo, la sesión de SSH) y, si no, en "who", que muestra la dirección del computador conectado.
+por_ssh() {
+  [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}" ] && return 0
+  local pid=$PPID _
+  for _ in 1 2 3 4 5 6; do
+    [ "$pid" -gt 1 ] 2>/dev/null || break
+    grep -q '^SSH_CONNECTION=' <<<"$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null || true)" && return 0
+    pid="$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | awk '{print $2}')"
+  done
+  grep -qE '\([0-9a-fA-F.:]+\)' <<<"$(who -m 2>/dev/null || true)"
+}
+
 # Una autorización que no se terminó deja la cuenta guardada sin token.
 drive_autorizado() {
   command -v rclone >/dev/null 2>&1 && grep -q '^token = .' <<<"$(rclone config show "$REMOTO_DRIVE" 2>/dev/null || true)"
@@ -525,18 +538,28 @@ configurar_drive() {
   fi
   # Google entrega la autorización a la dirección http://127.0.0.1:53682 del navegador: con el túnel de SSH esa
   # dirección llega a este servidor.
-  if [ -z "${SSH_CONNECTION:-}" ]; then
-    local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  if ! por_ssh; then
+    local ip usuario="$DUENO" orden="./iniciar-server.sh --drive"
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    # Si el sistema quedó instalado como root, se entra por SSH con el usuario normal (root no puede) y se usa sudo.
+    if [ "$DUENO" = root ]; then
+      usuario="${SUDO_USER:-}"
+      { [ -n "$usuario" ] && [ "$usuario" != root ]; } || usuario="SU_USUARIO"
+      orden="sudo ./iniciar-server.sh --drive"
+    fi
     cat <<EOF
 
-Para autorizar Google Drive hay que abrir un enlace en el navegador de su computador, conectado a este servidor
-por SSH con un túnel para la autorización. En PowerShell (o la terminal) de su computador ejecute:
+Para autorizar Google Drive hay que abrir un enlace en el navegador de su computador. Para eso, conéctese a este
+servidor DESDE SU COMPUTADOR (no desde aquí) por SSH, con un túnel para la autorización. En PowerShell ejecute:
 
-  ssh -L 53682:127.0.0.1:53682 $DUENO@${ip:-DIRECCION-DEL-SERVIDOR}
+  ssh -L 53682:127.0.0.1:53682 $usuario@${ip:-DIRECCION-DEL-SERVIDOR}
 
-Ya conectado, vaya a la carpeta del sistema ($REPO) y ejecute de nuevo:  ./iniciar-server.sh --drive
+Ya conectado, ejecute:
+  cd $REPO
+  $orden
+
 EOF
-    exit 1
+    preguntar_si "¿Ya está conectado así, desde su computador?" n || exit 1
   fi
   if ! command -v rclone >/dev/null 2>&1; then
     [ ${#SUDO[@]} -eq 0 ] || sudo -v || error "No se pudo usar sudo con este usuario."

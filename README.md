@@ -436,6 +436,10 @@ cd aguafresca                                            # ya en el servidor, en
 ./iniciar-server.sh --drive
 ```
 
+El comando `ssh` va en el computador, no en el servidor, y con el usuario normal: Ubuntu no deja entrar como `root` con
+contraseña. Si la carpeta del sistema pertenece a `root` (se instaló con sudo), el último paso es
+`sudo ./iniciar-server.sh --drive`.
+
 El script instala [rclone](https://rclone.org) si falta y muestra un enlace `http://127.0.0.1:53682/auth…`. Se abre en el
 navegador del computador; el `-L` del `ssh` hace que esa dirección llegue al servidor. Ahí se entra con la cuenta de Google
 de la empresa y se presiona **Continuar**. A Google se le pide el permiso más acotado (`drive.file`): el sistema solo ve y
