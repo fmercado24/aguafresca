@@ -457,12 +457,23 @@ los respaldos:
 2. **APIs y servicios → Biblioteca**: busque **Google Drive API** y presione **Habilitar**.
 3. **Google Auth Platform** (o «Pantalla de consentimiento de OAuth») → **Comenzar**. Nombre de la app: «Respaldos Agua
    Fresca»; correo de asistencia y de contacto: el de la cuenta; público: **Externo**.
-4. En **Público**, presione **Publicar app** para que quede **En producción**. Si queda «En prueba», Google corta la
+4. En **Desarrollo de la marca**, Google pide direcciones públicas para dejar publicar la app. El sistema trae una página
+   de privacidad que se ve sin iniciar sesión (el servidor debe estar actualizado):
+   - Página principal de la aplicación: `https://gestion.fundoentrerios.cl`
+   - Política de privacidad: `https://gestion.fundoentrerios.cl/privacidad`
+   - Condiciones del servicio: en blanco.
+   - Dominios autorizados: `fundoentrerios.cl`
+   - No suba logotipo: con logotipo, Google exige verificar la app.
+
+   La página toma el nombre y el correo de la empresa de **Configuración → Empresa**; sin correo, dice que se contacte
+   directamente con la empresa. Si Google pide demostrar que el dominio es suyo, se hace en
+   [Search Console](https://search.google.com/search-console) con un registro TXT en el DNS de Cloudflare.
+5. En **Público**, presione **Publicar app** para que quede **En producción**. Si queda «En prueba», Google corta la
    autorización cada 7 días y los respaldos dejan de copiarse. Con solo el permiso `drive.file` no hace falta que Google
    verifique la app.
-5. En **Clientes → Crear cliente**, elija el tipo **App de escritorio** y póngale un nombre. Copie el **ID de cliente**
+6. En **Clientes → Crear cliente**, elija el tipo **App de escritorio** y póngale un nombre. Copie el **ID de cliente**
    (termina en `.apps.googleusercontent.com`) y el **secreto del cliente**.
-6. En el servidor, ejecute `--drive` y pegue el ID y el secreto cuando los pida; el secreto no se ve al pegarlo. Si al
+7. En el servidor, ejecute `--drive` y pegue el ID y el secreto cuando los pida; el secreto no se ve al pegarlo. Si al
    autorizar Google advierte que la app no está verificada, es la de la empresa: elija **Avanzado** y luego **Ir a…**.
 
 **Si algo falla** (el respaldo, o la copia porque Google rechazó la autorización, no hay conexión o Drive se llenó), el super

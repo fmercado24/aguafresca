@@ -7,6 +7,7 @@ import './db.js';
 import { autenticar, exigirCabecera, asegurarUsuarios } from './auth.js';
 import { ErrorApp } from './lib/validar.js';
 import { claveEarthValida, kmlParcelas } from './lib/google-earth.js';
+import { paginaPrivacidad } from './lib/privacidad.js';
 import { rutasAuth } from './rutas/auth.js';
 import { rutasConfiguracion } from './rutas/configuracion.js';
 import { rutasParcelas } from './rutas/parcelas.js';
@@ -105,6 +106,13 @@ app.get('/earth/:clave/parcelas.kml', (req, res) => {
   } catch (e) {
     res.status(e instanceof ErrorApp ? e.estado : 500).type('text/plain; charset=utf-8').send(e instanceof ErrorApp ? e.message : 'Error');
   }
+});
+
+// ---------- Política de privacidad (sin sesión) ----------
+// Google la pide para publicar la app con que se copian los respaldos a Drive. Debe verse sin iniciar sesión.
+app.get('/privacidad', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.type('html').send(paginaPrivacidad());
 });
 
 // ---------- Aplicación web (resultado de `npm run build`) ----------

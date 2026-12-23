@@ -32,7 +32,8 @@ self.addEventListener('fetch', (evento) => {
   }
 
   // Navegación: primero la red (para recibir versiones nuevas); sin conexión, la última copia.
-  if (request.mode === 'navigate') {
+  // La política de privacidad es una página aparte: no debe quedar guardada como la aplicación.
+  if (request.mode === 'navigate' && url.pathname !== '/privacidad') {
     evento.respondWith(
       fetch(request).then((respuesta) => {
         if (respuesta.ok) {

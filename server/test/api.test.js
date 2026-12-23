@@ -1275,6 +1275,22 @@ test('super administrador: bloquea cuentas, cierra sesiones, ve el estado del si
   assert.equal((await admin('GET', '/sistema/respaldos/..%2Faguafresca.db')).estado, 404);
 });
 
+test('política de privacidad: se ve sin sesión y toma el correo de la empresa', async () => {
+  const url = `${base.replace(/\/api$/, '')}/privacidad`;
+  let r = await fetch(url);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /^text\/html/);
+  let html = await r.text();
+  assert.match(html, /<h1>Política de privacidad<\/h1>/);
+  assert.match(html, /Respaldos Agua Fresca/);
+  assert.match(html, /api-services-user-data-policy/);
+  const previa = ok(await admin('GET', '/config'));
+  ok(await admin('PUT', '/config/empresa', { empresa: { ...previa.empresa, email: 'contacto@ejemplo.cl' }, proyecto: previa.proyecto }));
+  html = await (await fetch(url)).text();
+  assert.match(html, /href="mailto:contacto@ejemplo\.cl"/);
+  ok(await admin('PUT', '/config/empresa', { empresa: previa.empresa, proyecto: previa.proyecto }));
+});
+
 test('cierre de sesión', async () => {
   ok(await abogado('POST', '/auth/logout'));
   assert.equal((await abogado('GET', '/auth/yo')).estado, 401);

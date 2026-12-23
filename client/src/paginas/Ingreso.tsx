@@ -49,6 +49,9 @@ export function Ingreso() {
           )}
           <Boton type="submit" cargando={enviando} className="w-full">Ingresar</Boton>
         </form>
+        <p className="mt-6 text-center text-xs text-marca-200">
+          <a href="/privacidad" className="underline underline-offset-2 hover:text-white">Política de privacidad</a>
+        </p>
       </div>
     </div>
   );
