@@ -72,15 +72,16 @@ El sistema tiene **exactamente tres cuentas**; no se crean ni se eliminan desde 
 | Datos de la empresa y el proyecto · correo para enviar cartas · firma del representante | ✓ | ✓ | |
 | Parcelas: crear, manzanas y códigos, editar el mapa, cargar el plano · Google Earth | ✓ | ✓ | |
 | Cuentas: nombres, restablecer contraseñas, **datos personales de los dueños**, **bloquear o reactivar** y **cerrar sesiones** · eliminar clientes | ✓ | | |
-| **Sistema**: estado de la instalación, **respaldos de la base desde la web**, correcciones automáticas aplicadas | ✓ | | |
+| **Sistema**: estado de la instalación, **respaldos** (el diario y su copia en Google Drive, descargas), correcciones automáticas aplicadas | ✓ | | |
 | Registro de cambios | todos los cambios | los de los dueños y del sistema | los de los dueños y del sistema |
 | Datos personales para los documentos legales | los de los dos dueños | los suyos | los suyos |
 | Avisos de visitas en la campana | | ✓ | ✓ |
 
 El super administrador puede todo lo del administrador y, además, las cuentas y el sistema. Una cuenta **bloqueada** no puede
 ingresar (al intentarlo con su contraseña se le avisa que está bloqueada) y se cierran sus sesiones abiertas; sus datos y lo
-que registró se conservan. En **Configuración → Sistema** se descarga un respaldo de la base al momento (una copia completa,
-aunque el sistema esté en uso) y los respaldos automáticos que se hacen antes de cada actualización.
+que registró se conservan. En **Configuración → Sistema** se ve si el respaldo diario y su copia en Google Drive van al día,
+se descarga la base al momento (una copia completa, aunque el sistema esté en uso) y se descargan los respaldos guardados en
+el servidor (ver [Respaldo](#respaldo)).
 
 El usuario (`ldiaz`) **no registra nada que tenga que ver con dinero**: ve las ventas, deudas, deudores e ingresos, pero los botones
 para registrar ventas o pagos, reservar o cambiar precios no aparecen en su cuenta (y el servidor los rechaza igual). Sí cotiza,
@@ -388,8 +389,11 @@ Ejecútelo con el usuario normal del servidor, **sin sudo**: el script pide la c
 | Opción | Qué hace |
 |---|---|
 | *(ninguna)* | La primera vez instala y publica el sistema; después lo actualiza desde GitHub |
-| `--estado` | Muestra si el sistema y el túnel están funcionando, y la dirección (útil con la dirección temporal) |
+| `--estado` | Muestra si el sistema y el túnel están funcionando, la dirección (útil con la dirección temporal) y cómo van los respaldos |
 | `--dominio` | Agrega un dominio propio o lo cambia |
+| `--drive` | Autoriza una cuenta de Google Drive para guardar allá una copia de cada respaldo diario (ver [Respaldo](#respaldo)) |
+| `--respaldo` | Hace ahora el respaldo de hoy y lo copia a Google Drive, si hay una cuenta autorizada |
+| `--restaurar ARCHIVO` | Vuelve a los datos de un respaldo: uno diario (`.tar.gz`) o una copia de la base (`.db`) |
 
 La configuración queda en `/etc/aguafresca/`, y los datos en la carpeta `data/` del proyecto, igual que en el
 computador. Para restablecer una contraseña en el servidor se usa el mismo `./iniciar.sh --clave ldiaz`. Para ver los
@@ -411,12 +415,53 @@ PORT=3000 DATA_DIR=/var/lib/aguafresca COOKIE_SECURE=true TRUST_PROXY=1 npm star
 | `COOKIE_SECURE` | `true` cuando se publica con HTTPS | — |
 | `TRUST_PROXY` | `1` cuando hay un proxy (Caddy/Nginx) delante | — |
 | `TZ_APP` | Zona horaria para "hoy", los atrasos y la hora del envío programado | `America/Santiago` |
+| `RESPALDO_DIARIO` | `si` o `no`: respaldo diario automático de la carpeta de datos | `si` con `NODE_ENV=production` |
+| `RESPALDO_HORA` | Desde qué hora (de `TZ_APP`) se hace el respaldo diario | `03:30` |
 
 ## Respaldo
 
-Toda la información está en la carpeta `data/` (`aguafresca.db` y el plano). **Respalde esa carpeta periódicamente**;
-para restaurar, basta con volver a copiarla. Conviene hacerlo con el sistema detenido, o copiar también los archivos
-`aguafresca.db-wal` y `aguafresca.db-shm` si existen.
+Toda la información está en la carpeta `data/`: la base `aguafresca.db`, la firma del representante y el plano.
+
+**Respaldo diario automático (en el servidor).** Todos los días, desde las 3:30 (hora de Chile), el propio sistema guarda
+`data/respaldos/diario-AAAA-MM-DD.tar.gz` con toda la carpeta `data/`. La base va como una copia consistente, aunque el sistema
+esté en uso. Se conservan los últimos 30. Si a esa hora el servidor estaba apagado, el respaldo se hace apenas vuelve a
+funcionar. Antes de cada actualización se guarda además una copia de la base (`antes-de-actualizar-….db`, las últimas 15).
+
+**Copia en Google Drive.** Un respaldo que solo está en el servidor se pierde si falla el disco, así que conviene guardar
+una copia en Google Drive. Se autoriza una vez, conectado al servidor por SSH desde el computador:
+
+```bash
+ssh -L 53682:127.0.0.1:53682 usuario@IP-DEL-SERVIDOR     # en PowerShell o la terminal del computador
+cd aguafresca                                            # ya en el servidor, en la carpeta del sistema
+./iniciar-server.sh --drive
+```
+
+El script instala [rclone](https://rclone.org) si falta y muestra un enlace `http://127.0.0.1:53682/auth…`. Se abre en el
+navegador del computador; el `-L` del `ssh` hace que esa dirección llegue al servidor. Ahí se entra con la cuenta de Google
+de la empresa y se presiona **Continuar**. A Google se le pide el permiso más acotado (`drive.file`): el sistema solo ve y
+modifica los archivos que él mismo sube, no el resto de la cuenta. Desde entonces cada respaldo diario se copia a la carpeta
+**Respaldos Agua Fresca** de esa cuenta, donde también quedan los últimos 30 (los más antiguos van a la papelera de Drive).
+Con el mismo `--drive` se autoriza otra cuenta o se deja de copiar.
+
+**Si algo falla** (el respaldo, o la copia porque Google rechazó la autorización, no hay conexión o Drive se llenó), el super
+administrador recibe un aviso en la campana (y en el celular, si activó los avisos) y el sistema reintenta cada hora. El
+estado se ve en **Configuración → Sistema** y con `./iniciar-server.sh --estado`.
+
+**Restaurar.** Desde Drive o desde Configuración → Sistema se descarga el respaldo. Luego se sube al servidor (por ejemplo,
+con FileZilla por SFTP, a `data/respaldos/`) y, en la carpeta del sistema:
+
+```bash
+./iniciar-server.sh --restaurar data/respaldos/diario-2026-12-23.tar.gz
+```
+
+El script revisa que el archivo sea un respaldo válido y muestra cuántas ventas, clientes y parcelas tiene, comparadas con las
+de hoy. Antes de cambiar nada pide confirmación. Detiene el sistema, deja los datos de hoy en
+`data/respaldos/antes-de-restaurar-…` y lo vuelve a iniciar con los del respaldo. Si el sistema no arranca con ellos, vuelve
+solo a los datos que había. Un respaldo diario restaura toda la carpeta (base, firma y plano); una copia `.db` (la que se
+descarga desde la web o la de antes de una actualización), solo la base.
+
+En el computador (sin servidor) no hay respaldo diario: respalde la carpeta `data/` a mano, con el sistema detenido, o copie
+también los archivos `aguafresca.db-wal` y `aguafresca.db-shm` si existen.
 
 ## Cómo calcula
 

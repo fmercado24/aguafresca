@@ -11,6 +11,7 @@ import { requiere, PERFILES } from '../auth.js';
 import { registrar } from '../lib/bitacora.js';
 import { estadoCorrecciones } from '../lib/correcciones.js';
 import { ahora } from '../lib/fechas.js';
+import { estadoRespaldoDiario } from '../lib/respaldos.js';
 import { ErrorApp } from '../lib/validar.js';
 
 export const rutasSistema = Router();
@@ -20,6 +21,9 @@ const iniciado = new Date(Date.now() - process.uptime() * 1000).toISOString();
 const DIR_RESPALDOS = () => path.join(config.dirDatos, 'respaldos');
 const rutaBase = () => (config.rutaBD && config.rutaBD !== ':memory:' ? config.rutaBD : path.join(config.dirDatos, 'aguafresca.db'));
 const tamano = (archivo) => { try { return fs.statSync(archivo).size; } catch { return 0; } };
+// Respaldos guardados en el servidor: los diarios (toda la carpeta de datos) y los de antes de cada actualización (la base).
+const PATRON_RESPALDO = /^[\w.-]+\.(db|tar\.gz)$/;
+const tipoDeRespaldo = (f) => (f.startsWith('diario-') ? 'diario' : f.startsWith('antes-de-actualizar-') ? 'actualizacion' : 'otro');
 
 /** Versión instalada según git (commit, fecha y mensaje); null si la carpeta no es un repositorio. */
 function version() {
@@ -36,12 +40,12 @@ function respaldos() {
   const dir = DIR_RESPALDOS();
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
-    .filter((f) => /^[\w.-]+\.db$/.test(f))
-    .map((f) => { const st = fs.statSync(path.join(dir, f)); return { archivo: f, bytes: st.size, fecha: st.mtime.toISOString() }; })
+    .filter((f) => PATRON_RESPALDO.test(f) && fs.statSync(path.join(dir, f)).isFile())
+    .map((f) => { const st = fs.statSync(path.join(dir, f)); return { archivo: f, tipo: tipoDeRespaldo(f), bytes: st.size, fecha: st.mtime.toISOString() }; })
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 }
 
-rutasSistema.get('/sistema/estado', (req, res) => {
+rutasSistema.get('/sistema/estado', async (req, res) => {
   const base = rutaBase();
   const contar = (tabla) => db.get(`SELECT COUNT(*) AS n FROM ${tabla}`).n;
   let disco = null;
@@ -64,6 +68,7 @@ rutasSistema.get('/sistema/estado', (req, res) => {
     ).map((u) => ({ ...u, perfil: PERFILES[u.rol] })),
     correcciones: estadoCorrecciones(),
     respaldos: respaldos().slice(0, 10),
+    respaldo_diario: await estadoRespaldoDiario(),
   });
 });
 
@@ -79,10 +84,10 @@ rutasSistema.get('/sistema/respaldo', (req, res) => {
 
 rutasSistema.get('/sistema/respaldos', (req, res) => res.json(respaldos()));
 
-// Respaldos automáticos (los que se hacen antes de cada actualización).
+// Respaldos automáticos (los diarios y los que se hacen antes de cada actualización).
 rutasSistema.get('/sistema/respaldos/:archivo', (req, res) => {
   const { archivo } = req.params;
-  if (!/^[\w.-]+\.db$/.test(archivo) || !fs.existsSync(path.join(DIR_RESPALDOS(), archivo))) throw new ErrorApp('No existe ese respaldo', 404);
+  if (!PATRON_RESPALDO.test(archivo) || !fs.existsSync(path.join(DIR_RESPALDOS(), archivo))) throw new ErrorApp('No existe ese respaldo', 404);
   registrar(req.usuario.id, { accion: 'respaldo_descargado', entidad: 'sistema', detalle: `Respaldo automático descargado desde la web (${archivo})` });
   res.download(path.join(DIR_RESPALDOS(), archivo), archivo);
 });

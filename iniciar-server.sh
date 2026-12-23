@@ -2,15 +2,21 @@
 # Monta el sistema de Agua Fresca SpA · Fundo Entre Ríos en un servidor Ubuntu Server y lo publica en internet
 # con un túnel de Cloudflare (con HTTPS y sin abrir puertos en el router ni en el firewall).
 #
-#   ./iniciar-server.sh             la primera vez instala y publica el sistema; después lo actualiza desde GitHub
-#   ./iniciar-server.sh --estado    muestra si el sistema está funcionando y en qué dirección
-#   ./iniciar-server.sh --dominio   agrega un dominio propio (si se partió sin dominio) o lo cambia
+#   ./iniciar-server.sh                     la primera vez instala y publica el sistema; después lo actualiza desde GitHub
+#   ./iniciar-server.sh --estado            muestra si el sistema está funcionando, en qué dirección y cómo van los respaldos
+#   ./iniciar-server.sh --dominio           agrega un dominio propio (si se partió sin dominio) o lo cambia
+#   ./iniciar-server.sh --drive             autoriza una cuenta de Google Drive para guardar allá una copia de cada respaldo diario
+#   ./iniciar-server.sh --respaldo          hace ahora el respaldo de hoy (y lo copia a Google Drive, si hay una cuenta autorizada)
+#   ./iniciar-server.sh --restaurar ARCHIVO vuelve a los datos de un respaldo (diario .tar.gz o copia de la base .db)
 #   ./iniciar-server.sh --ayuda
+#
+# El sistema respalda solo todos los días la carpeta data (base, firma y plano) en data/respaldos y guarda los últimos 30.
 #
 # Ejecútelo con el usuario normal del servidor (el dueño de esta carpeta), sin sudo: pide la contraseña cuando la necesita.
 # El sistema y el túnel quedan como servicios: arrancan solos al encender el servidor y se reinician solos si fallan.
 set -euo pipefail
 
+INICIO="$PWD"   # desde donde se ejecutó (para las rutas que se indican, como la del respaldo a restaurar)
 cd "$(dirname "$(readlink -f "$0")")"
 REPO="$(pwd)"
 SCRIPT="$REPO/$(basename "$0")"
@@ -22,6 +28,8 @@ SERVICIO_TUNEL=aguafresca-tunel
 PUERTO_DEFECTO=3000
 NODE_MAYOR=24            # versión de Node.js que se instala si el servidor no tiene una adecuada (22.13 o superior)
 RESPALDOS_A_GUARDAR=15   # respaldos automáticos de la base que se conservan (se hace uno antes de cada actualización)
+REMOTO_DRIVE=aguafresca-drive            # cuenta de Google Drive en rclone; igual que en server/config.js (respaldo.remoto)
+CARPETA_DRIVE="Respaldos Agua Fresca"    # carpeta de Drive donde quedan las copias (respaldo.carpeta)
 NODE_OPCIONES=(--disable-warning=ExperimentalWarning)
 DIR_DATOS="$REPO/data"
 BD="$DIR_DATOS/aguafresca.db"
@@ -32,7 +40,7 @@ paso()  { printf '\n%s▸ %s%s\n' "$negrita" "$1" "$normal"; }
 ok()    { printf '%s✓ %s%s\n' "$verde" "$1" "$normal"; }
 aviso() { printf '%s! %s%s\n' "$amarillo" "$1" "$normal"; }
 error() { printf '\n%s✗ %s%s\n' "$rojo" "$1" "$normal" >&2; exit 1; }
-ayuda() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+ayuda() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0; }
 
 preguntar_si() { # $1 = pregunta, $2 = respuesta por defecto (s | n)
   local r def="${2:-s}" opciones="[S/n]"
@@ -47,10 +55,15 @@ preguntar_si() { # $1 = pregunta, $2 = respuesta por defecto (s | n)
 
 ACCION=auto
 ANTES=""
+ARCHIVO_RESTAURAR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --estado) ACCION=estado ;;
     --dominio) ACCION=dominio ;;
+    --drive) ACCION=drive ;;
+    --respaldo) ACCION=respaldo ;;
+    --restaurar) shift; ACCION=restaurar; ARCHIVO_RESTAURAR="${1:-}"
+      [ -n "$ARCHIVO_RESTAURAR" ] || error "Indique el respaldo, por ejemplo:  ./iniciar-server.sh --restaurar data/respaldos/diario-AAAA-MM-DD.tar.gz" ;;
     # Uso interno: si una actualización trae una versión nueva de este script, se continúa con ella.
     --continuar-actualizacion) shift; ACCION=continuar; ANTES="${1:-}"
       [[ "$ANTES" =~ ^[0-9a-f]{40}$ ]] || error "Falta la versión desde la que se actualiza." ;;
@@ -175,12 +188,12 @@ publicar_web() {
   rm -rf "$NUEVA_WEB"; NUEVA_WEB=""
 }
 
-resumen_bd() {
+resumen_bd() { # $1 = base de datos (por defecto, la del sistema)
   node "${NODE_OPCIONES[@]}" -e "
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(process.argv[1], { readOnly: true });
     const n = (t) => db.prepare('SELECT COUNT(*) AS n FROM ' + t).get().n;
-    console.log(n('ventas') + ' ventas, ' + n('clientes') + ' clientes, ' + n('parcelas') + ' parcelas');" "$BD" 2>/dev/null \
+    console.log(n('ventas') + ' ventas, ' + n('clientes') + ' clientes, ' + n('parcelas') + ' parcelas');" "${1:-$BD}" 2>/dev/null \
     || echo "no se pudo leer su contenido"
 }
 
@@ -456,6 +469,187 @@ restaurar_bd() {
   cp "$RESPALDO" "$BD"
 }
 
+# ---------- Respaldo diario y copia en Google Drive ----------
+
+# El respaldo diario lo hace el propio sistema todos los días (server/lib/respaldos.js). Esto sirve para hacerlo a mano
+# y para ver cómo va.
+respaldo_cli() { DATA_DIR="$DIR_DATOS" RESPALDO_DIARIO=si node "${NODE_OPCIONES[@]}" server/respaldo.js "$@"; }
+
+estado_respaldos() { respaldo_cli --estado 2>/dev/null | sed 's/^/  /' || true; }
+
+respaldar_ahora() {
+  paso "Haciendo el respaldo de hoy…"
+  respaldo_cli || error "No se pudo completar el respaldo (el detalle está arriba)."
+}
+
+# Una autorización que no se terminó deja la cuenta guardada sin token.
+drive_autorizado() {
+  command -v rclone >/dev/null 2>&1 && grep -q '^token = .' <<<"$(rclone config show "$REMOTO_DRIVE" 2>/dev/null || true)"
+}
+
+instalar_rclone() {
+  command -v rclone >/dev/null 2>&1 && return
+  paso "Instalando rclone (el programa que copia los respaldos a Google Drive)…"
+  local arq tmp
+  arq="$(dpkg --print-architecture 2>/dev/null || true)"
+  if [ "$arq" = amd64 ] || [ "$arq" = arm64 ]; then
+    # La versión de Ubuntu suele ser antigua: se instala la actual, desde el sitio de rclone.
+    tmp="$(mktemp --suffix=.deb)"
+    if ! curl -fsSL "https://downloads.rclone.org/rclone-current-linux-$arq.deb" -o "$tmp"; then
+      rm -f "$tmp"
+      error "No se pudo descargar rclone. Revise la conexión a internet del servidor."
+    fi
+    como_root dpkg -i "$tmp" >/dev/null || { rm -f "$tmp"; error "No se pudo instalar rclone."; }
+    rm -f "$tmp"
+  else
+    apt_instalar rclone
+  fi
+  hash -r
+  command -v rclone >/dev/null 2>&1 || error "No se pudo instalar rclone."
+  ok "rclone instalado"
+}
+
+configurar_drive() {
+  [ -t 0 ] || error "Ejecute esta opción en una terminal: hace algunas preguntas."
+  if drive_autorizado; then
+    echo "Los respaldos diarios ya se copian a Google Drive (carpeta \"$CARPETA_DRIVE\")."
+    if ! preguntar_si "¿Autorizar de nuevo, por ejemplo con otra cuenta de Google?" n; then
+      if preguntar_si "¿Dejar de copiar los respaldos a Google Drive?" n; then
+        rclone config delete "$REMOTO_DRIVE"
+        ok "Los respaldos ya no se copiarán a Google Drive. Los que ya están allá se conservan."
+      else
+        respaldar_ahora
+      fi
+      return
+    fi
+  fi
+  # Google entrega la autorización a la dirección http://127.0.0.1:53682 del navegador: con el túnel de SSH esa
+  # dirección llega a este servidor.
+  if [ -z "${SSH_CONNECTION:-}" ]; then
+    local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    cat <<EOF
+
+Para autorizar Google Drive hay que abrir un enlace en el navegador de su computador, conectado a este servidor
+por SSH con un túnel para la autorización. En PowerShell (o la terminal) de su computador ejecute:
+
+  ssh -L 53682:127.0.0.1:53682 $DUENO@${ip:-DIRECCION-DEL-SERVIDOR}
+
+Ya conectado, vaya a la carpeta del sistema ($REPO) y ejecute de nuevo:  ./iniciar-server.sh --drive
+EOF
+    exit 1
+  fi
+  if ! command -v rclone >/dev/null 2>&1; then
+    [ ${#SUDO[@]} -eq 0 ] || sudo -v || error "No se pudo usar sudo con este usuario."
+    instalar_rclone
+  fi
+  cat <<EOF
+
+Ahora hay que autorizar al servidor en la cuenta de Google donde quedarán las copias:
+  1. Aparecerá un enlace que empieza con http://127.0.0.1:53682/auth
+  2. Selecciónelo con el mouse, cópielo y ábralo en el navegador del computador desde el que se conectó por SSH.
+     Si el navegador dice que no se puede acceder al sitio, la conexión no tiene el túnel: presione Ctrl + C,
+     salga con  exit  y vuelva a conectarse con  ssh -L 53682:127.0.0.1:53682 ...
+  3. Ingrese con la cuenta de Google de la empresa y presione "Continuar". Este script seguirá solo.
+  El sistema solo podrá ver y modificar los archivos que él mismo sube a Google Drive, no el resto de la cuenta.
+
+EOF
+  rclone config delete "$REMOTO_DRIVE" >/dev/null 2>&1 || true
+  if ! rclone config create "$REMOTO_DRIVE" drive scope=drive.file config_is_local=true --no-output || ! drive_autorizado; then
+    rclone config delete "$REMOTO_DRIVE" >/dev/null 2>&1 || true
+    error "No se completó la autorización en Google. Vuelva a intentarlo con:  ./iniciar-server.sh --drive"
+  fi
+  ok "Google Drive autorizado: los respaldos diarios se copiarán a la carpeta \"$CARPETA_DRIVE\""
+  respaldar_ahora
+}
+
+# ---------- Restaurar un respaldo ----------
+
+base_valida() {
+  node "${NODE_OPCIONES[@]}" -e "
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(process.argv[1], { readOnly: true });
+    if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') process.exit(1);
+    for (const t of ['usuarios', 'parcelas', 'clientes', 'ventas', 'pagos']) db.prepare('SELECT COUNT(*) FROM ' + t).get();
+    db.close();" "$1" >/dev/null 2>&1
+}
+
+# Mueve los datos de una carpeta a otra: todo (salvo los respaldos) o solo la base de datos.
+mover_datos() { # $1 = desde, $2 = hacia, $3 = todo | base
+  local f n
+  mkdir -p "$2"
+  for f in "$1"/* "$1"/.[!.]*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    n="$(basename "$f")"
+    case "$n" in respaldos|.restaurando-*) continue ;; esac
+    if [ "$3" = base ]; then
+      case "$n" in aguafresca.db|aguafresca.db-wal|aguafresca.db-shm|aguafresca.db-journal) ;; *) continue ;; esac
+    fi
+    mv "$f" "$2/"
+  done
+}
+
+RESTAURANDO=""
+restaurar() {
+  [ -t 0 ] || error "Ejecute esta opción en una terminal: pide confirmación."
+  local origen="$ARCHIVO_RESTAURAR" modo lista apartado
+  [[ "$origen" = /* ]] || origen="$INICIO/$origen"
+  [ -f "$origen" ] || error "No se encontró el archivo $ARCHIVO_RESTAURAR"
+  origen="$(readlink -f "$origen")"
+  mkdir -p "$DIR_DATOS"
+  RESTAURANDO="$(mktemp -d "$DIR_DATOS/.restaurando-XXXXXX")"
+  trap 'rm -rf "$RESTAURANDO"' EXIT
+  case "$origen" in
+    *.tar.gz|*.tgz)
+      modo=todo
+      lista="$(tar -tzf "$origen" 2>/dev/null)" || error "El archivo está dañado o no es un respaldo del sistema."
+      if grep -qE '(^/|(^|/)\.\.(/|$))' <<<"$lista"; then error "El archivo trae rutas no permitidas: no es un respaldo del sistema."; fi
+      tar -xzf "$origen" -C "$RESTAURANDO" --no-same-owner --no-same-permissions 2>/dev/null || error "No se pudo abrir el respaldo."
+      [ -z "$(find "$RESTAURANDO" ! -type f ! -type d -print -quit)" ] \
+        || error "El archivo trae enlaces u otros elementos no permitidos: no es un respaldo del sistema."
+      ;;
+    *.db)
+      modo=base
+      cp "$origen" "$RESTAURANDO/aguafresca.db"
+      ;;
+    *) error "Indique un respaldo diario (diario-AAAA-MM-DD.tar.gz) o una copia de la base de datos (.db)." ;;
+  esac
+  [ -f "$RESTAURANDO/aguafresca.db" ] || error "El respaldo no trae la base de datos (aguafresca.db)."
+  base_valida "$RESTAURANDO/aguafresca.db" || error "La base de datos del respaldo está dañada o no es de este sistema."
+  rm -f "$RESTAURANDO/aguafresca.db-wal" "$RESTAURANDO/aguafresca.db-shm"
+
+  echo
+  echo "  Respaldo:      $(basename "$origen") ($(resumen_bd "$RESTAURANDO/aguafresca.db"))"
+  [ ! -f "$BD" ] || echo "  Datos de hoy:  $(resumen_bd)"
+  if [ "$modo" = todo ]; then echo "  Se restauran la base de datos, la firma y el plano."
+  else echo "  Se restaura solo la base de datos: la firma y el plano quedan como están."; fi
+  aviso "Lo que se ingresó después de ese respaldo se perderá. Los datos de hoy quedan guardados aparte, por si hay que volver a ellos."
+  preguntar_si "¿Restaurar este respaldo?" n || { echo "No se cambió nada."; exit 0; }
+  [ ${#SUDO[@]} -eq 0 ] || sudo -v || error "No se pudo usar sudo con este usuario."
+
+  apartado="$DIR_DATOS/respaldos/antes-de-restaurar-$(date +%Y-%m-%d-%H%M%S)"
+  paso "Restaurando…"
+  como_root systemctl stop "$SERVICIO_APP"
+  mover_datos "$DIR_DATOS" "$apartado" "$modo"
+  mover_datos "$RESTAURANDO" "$DIR_DATOS" todo
+  como_root systemctl start "$SERVICIO_APP" || true
+  if esperar_app; then
+    ok "Respaldo restaurado ($(resumen_bd))"
+    echo "  Los datos que había quedaron en ${apartado#"$REPO"/}"
+    return
+  fi
+  log_app 30
+  aviso "El sistema no arrancó con el respaldo: se vuelve a los datos que había."
+  como_root systemctl stop "$SERVICIO_APP" || true
+  mover_datos "$DIR_DATOS" "$apartado-fallido" "$modo"
+  mover_datos "$apartado" "$DIR_DATOS" todo
+  rmdir "$apartado" 2>/dev/null || true
+  como_root systemctl start "$SERVICIO_APP" || true
+  if esperar_app; then
+    error "No se restauró: el sistema sigue con los datos que había. Lo del respaldo quedó en ${apartado#"$REPO"/}-fallido"
+  fi
+  error "El sistema quedó detenido. Avise a quien mantiene el sistema; el detalle está arriba."
+}
+
 # ---------- Resumen ----------
 
 version_actual() { git --no-pager log -1 --format='%h del %cd' --date=format:'%d-%m-%Y %H:%M'; }
@@ -474,6 +668,7 @@ mostrar_resumen() {
   if [ "$MODO" = rapido ]; then
     echo "  Es una dirección temporal: cambia cuando se reinicia el servidor. Para ver la actual:  ./iniciar-server.sh --estado"
   fi
+  estado_respaldos
   echo
 }
 
@@ -521,7 +716,8 @@ Próximos pasos:
   • Abra la dirección en el navegador e ingrese con las cuentas admin, ldiaz o pmercado.
   • En el celular, ábrala en Chrome o Safari y elija "Instalar aplicación" / "Agregar a pantalla de inicio".
   • Para actualizar el sistema después de un cambio publicado en GitHub, ejecute de nuevo:  ./iniciar-server.sh
-  • Respalde periódicamente la carpeta $DIR_DATOS (antes de cada actualización se guarda además una copia en data/respaldos).
+  • El sistema respalda solo todos los días la carpeta $DIR_DATOS en data/respaldos. Para guardar además una copia
+    en Google Drive, fuera del servidor:  ./iniciar-server.sh --drive
 EOF
 }
 
@@ -645,11 +841,18 @@ case "$ACCION" in
   estado)
     cargar_conf || error "El sistema aún no está instalado en este servidor. Para instalarlo:  ./iniciar-server.sh"
     mostrar_resumen
-    ultimo="$(find "$DIR_DATOS/respaldos" -maxdepth 1 -name '*.db' -printf '%f\n' 2>/dev/null | sort | tail -1 || true)"
-    [ -z "$ultimo" ] || echo "  Último respaldo automático: data/respaldos/$ultimo"
     [ "$(systemctl is-active "$SERVICIO_APP" 2>/dev/null || true)" = active ] \
       || { echo "  Últimos mensajes del sistema:"; log_app 15 | sed 's/^/    /'; } ;;
   dominio)
     cargar_conf || error "Primero instale el sistema en este servidor:  ./iniciar-server.sh"
     cambiar_dominio ;;
+  drive)
+    cargar_conf || error "Primero instale el sistema en este servidor:  ./iniciar-server.sh"
+    configurar_drive ;;
+  respaldo)
+    cargar_conf || error "Primero instale el sistema en este servidor:  ./iniciar-server.sh"
+    respaldar_ahora ;;
+  restaurar)
+    cargar_conf || error "Primero instale el sistema en este servidor:  ./iniciar-server.sh"
+    restaurar ;;
 esac

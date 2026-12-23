@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  BellRing, CircleCheck, DatabaseBackup, Download, ImageUp, KeyRound, Lock, LogOut, Pencil, ServerCog, ShieldCheck, Signature, Trash2, Unlock, UserRound,
+  BellRing, CircleAlert, CircleCheck, CircleDashed, DatabaseBackup, Download, ImageUp, KeyRound, Lock, LogOut, Pencil, ServerCog, ShieldCheck, Signature,
+  Trash2, Unlock, UserRound,
 } from 'lucide-react';
 import { api, useDatos } from '../api';
 import { useAvisos, useConfig, useSesion } from '../contexto';
@@ -9,7 +10,7 @@ import { ACCIONES_REGISTRO, ListaCambios, listarCambios } from '../componentes/C
 import { EnvioDeCartas } from './EnvioCartas';
 import { activarPush, desactivarPush, estadoPush, motivoSinPush, type EstadoPush } from '../push';
 import { correoValido, descargarCsv, errorTelefono, fechaHoraRegistro, formatearRut, pesos, rutValido } from '../formato';
-import type { Config, Cuenta, DatosPersonales, EntradaRegistro, EstadoSistema, Permiso } from '../tipos';
+import type { Config, Cuenta, DatosPersonales, EntradaRegistro, EstadoSistema, Permiso, RespaldoDiario } from '../tipos';
 import {
   AreaTexto, Boton, Campo, Carga, Encabezado, Entrada, EntradaDecimal, EntradaEntero, EntradaMonto, EntradaRut, EntradaTelefono, Insignia, Modal, Pestanas,
   Selector, Tabla, Tarjeta, Vacio, claseBoton, td, th,
@@ -556,30 +557,75 @@ function enlaceDe(e: EntradaRegistro): string | null {
 const utc = (iso: string) => new Date(iso).toISOString().replace('T', ' ').slice(0, 19);
 const tamanoLegible = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 
+/** Respaldo diario y su copia en Google Drive: si van al día o qué falta. */
+function EstadoRespaldoDiario({ r }: { r: RespaldoDiario }) {
+  const fila = (estado: 'ok' | 'mal' | 'pendiente', titulo: string, detalle: ReactNode) => {
+    const Ico = estado === 'ok' ? CircleCheck : estado === 'mal' ? CircleAlert : CircleDashed;
+    const color = estado === 'ok' ? 'text-green-700' : estado === 'mal' ? 'text-red-700' : 'text-amber-600';
+    return (
+      <li className="flex items-start gap-2">
+        <Ico className={`mt-0.5 size-4 shrink-0 ${color}`} />
+        <span className="min-w-0"><span className="font-medium text-stone-900">{titulo}</span><span className="block text-stone-600">{detalle}</span></span>
+      </li>
+    );
+  };
+  const comando = (c: string) => <code className="whitespace-nowrap rounded bg-stone-100 px-1 text-xs">{c}</code>;
+  const { drive } = r;
+  return (
+    <div>
+      <p className="text-sm text-stone-600">
+        {r.activo
+          ? <>Todos los días, desde las {r.hora}, el sistema guarda un respaldo completo (base de datos, firma y plano) y conserva los últimos {r.guardar}.</>
+          : <>El respaldo diario automático funciona en el servidor; en este computador está desactivado.</>}
+      </p>
+      <ul className="mt-3 space-y-3 text-sm">
+        {r.error
+          ? fila('mal', 'Respaldo diario', <>Falló el {fechaHoraRegistro(utc(r.error.cuando))}: {r.error.mensaje}</>)
+          : r.ultimo
+            ? fila(r.atrasado ? 'mal' : 'ok', 'Respaldo diario', <>
+                {r.atrasado ? 'Atrasado: el último es del ' : 'Último: '}{fechaHoraRegistro(utc(r.ultimo.cuando))} · {tamanoLegible(r.ultimo.bytes)}
+              </>)
+            : fila('pendiente', 'Respaldo diario', r.activo ? 'Todavía no se hace el primero.' : 'Sin respaldos diarios en este computador.')}
+        {!drive.autorizado
+          ? fila('pendiente', 'Copia en Google Drive', <>No está activada: los respaldos quedan solo en el servidor. Para activarla, en el servidor ejecute {comando('./iniciar-server.sh --drive')}.</>)
+          : drive.error
+            ? fila('mal', 'Copia en Google Drive', <>Falló el {fechaHoraRegistro(utc(drive.error.cuando))}: {drive.error.mensaje}</>)
+            : fila(drive.ultimo ? 'ok' : 'pendiente', 'Copia en Google Drive', drive.ultimo
+              ? <>Al día: {fechaHoraRegistro(utc(drive.ultimo.cuando))} · carpeta «{drive.carpeta}»</>
+              : <>Activada; se copiará el próximo respaldo a la carpeta «{drive.carpeta}».</>)}
+      </ul>
+    </div>
+  );
+}
+
 function Sistema() {
   const consulta = useDatos<EstadoSistema>('/sistema/estado');
   return (
     <Carga consulta={consulta}>
       {(e) => (
         <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-2">
-          <Tarjeta titulo={<span className="flex items-center gap-2"><DatabaseBackup className="size-4 text-marca-700" />Respaldos de la base de datos</span>}>
-            <p className="text-sm text-stone-600">
-              La base de datos tiene toda la información: parcelas, clientes, ventas, pagos, documentos y configuración. Descargue un respaldo
-              y guárdelo fuera del servidor (por ejemplo, en su computador o en Google Drive). La firma del representante y el dibujo del plano
-              se recuperan aparte: la firma se vuelve a subir y el plano se vuelve a cargar desde el mapa.
+          <Tarjeta titulo={<span className="flex items-center gap-2"><DatabaseBackup className="size-4 text-marca-700" />Respaldos</span>}>
+            <EstadoRespaldoDiario r={e.respaldo_diario} />
+            <a href="/api/sistema/respaldo" download className={`${claseBoton('secundario')} mt-4 w-full`}><Download className="size-4" />Descargar la base de datos ahora</a>
+            <p className="mt-1 text-xs text-stone-500">
+              Una copia al instante de la base (parcelas, clientes, ventas, pagos, documentos y configuración), sin la firma ni el plano.
             </p>
-            <a href="/api/sistema/respaldo" download className={`${claseBoton('primario')} mt-3 w-full`}><Download className="size-4" />Descargar respaldo ahora</a>
-            <div className="mt-4 text-sm font-medium text-stone-900">Respaldos automáticos</div>
-            <p className="text-xs text-stone-500">Se guardan en el servidor antes de cada actualización (los últimos 15).</p>
+            <div className="mt-4 text-sm font-medium text-stone-900">Guardados en el servidor</div>
+            <p className="text-xs text-stone-500">
+              Los diarios traen toda la carpeta de datos (base, firma y plano); los de antes de cada actualización, solo la base.
+              Para volver a uno: <code className="whitespace-nowrap rounded bg-stone-100 px-1">./iniciar-server.sh --restaurar</code> en el servidor.
+            </p>
             {e.respaldos.length === 0 ? (
-              <p className="mt-2 text-sm text-stone-500">Todavía no hay respaldos automáticos.</p>
+              <p className="mt-2 text-sm text-stone-500">Todavía no hay respaldos guardados.</p>
             ) : (
               <ul className="mt-2 divide-y divide-stone-100 rounded-lg border border-stone-200">
                 {e.respaldos.map((r) => (
                   <li key={r.archivo} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                     <span className="min-w-0">
                       <span className="block truncate">{fechaHoraRegistro(utc(r.fecha))}</span>
-                      <span className="text-xs text-stone-500">{tamanoLegible(r.bytes)}</span>
+                      <span className="text-xs text-stone-500">
+                        {r.tipo === 'diario' ? 'Diario · completo' : r.tipo === 'actualizacion' ? 'Antes de actualizar · base' : 'Base'} · {tamanoLegible(r.bytes)}
+                      </span>
                     </span>
                     <a href={`/api/sistema/respaldos/${encodeURIComponent(r.archivo)}`} download className={claseBoton('secundario', true)}><Download className="size-3.5" />Descargar</a>
                   </li>

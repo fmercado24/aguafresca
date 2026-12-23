@@ -16,6 +16,15 @@ export const config = {
   // Activar cuando el sistema se publica detrás de HTTPS.
   cookieSegura: process.env.COOKIE_SECURE === 'true',
   confiarProxy: process.env.TRUST_PROXY || '',
+  // Respaldo diario de la carpeta de datos (lib/respaldos.js). Funciona en el servidor (NODE_ENV=production) o con
+  // RESPALDO_DIARIO=si. La copia a Google Drive usa rclone con la cuenta que se autoriza con ./iniciar-server.sh --drive.
+  respaldo: {
+    activo: process.env.RESPALDO_DIARIO ? process.env.RESPALDO_DIARIO === 'si' : process.env.NODE_ENV === 'production',
+    hora: /^\d{2}:\d{2}$/.test(process.env.RESPALDO_HORA || '') ? process.env.RESPALDO_HORA : '03:30',
+    rclone: process.env.RCLONE || 'rclone',
+    remoto: process.env.RESPALDO_REMOTO || 'aguafresca-drive',
+    carpeta: process.env.RESPALDO_CARPETA || 'Respaldos Agua Fresca',
+  },
   // Contraseñas iniciales de las tres cuentas, solo para el primer arranque.
   // Si no se indican, se generan al azar y se muestran una vez en la consola.
   clavesIniciales: {

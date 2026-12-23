@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Bell, BellRing, CalendarClock, CheckCheck, HandCoins, MailCheck, X } from 'lucide-react';
+import { Bell, BellRing, CalendarClock, CheckCheck, DatabaseBackup, HandCoins, MailCheck, X } from 'lucide-react';
 import { api } from '../api';
 import { activarPush, estadoPush, motivoSinPush, type EstadoPush } from '../push';
 import { fechaHoraRegistro } from '../formato';
 import type { Aviso } from '../tipos';
 
 // La campana de avisos: visitas agendadas, reprogramadas o canceladas, recordatorios de las visitas del día
-// siguiente, ventas informadas por el usuario (y su registro) y resumen de las cartas de cobranza enviadas. Se actualiza sola cada minuto y al volver a la pestaña.
+// siguiente, ventas informadas por el usuario (y su registro), resumen de las cartas de cobranza enviadas y, al super
+// administrador, los respaldos diarios que fallan. Se actualiza sola cada minuto y al volver a la pestaña.
 // Con los avisos push activados en el equipo, además llegan como aviso del sistema aunque el sistema esté cerrado.
 
 const CADA = 60_000;
@@ -139,7 +140,7 @@ export function Campana({ claro = false }: { claro?: boolean }) {
             <ul className="flex-1 divide-y divide-stone-100 overflow-y-auto">
               {!datos?.avisos.length && <li className="px-4 py-8 text-center text-sm text-stone-500">No hay avisos.</li>}
               {datos?.avisos.map((a) => {
-                const Ico = a.tipo === 'cobranza' ? MailCheck : a.tipo.startsWith('venta_') ? HandCoins : CalendarClock;
+                const Ico = a.tipo === 'cobranza' ? MailCheck : a.tipo.startsWith('venta_') ? HandCoins : a.tipo.startsWith('respaldo_') ? DatabaseBackup : CalendarClock;
                 return (
                   <li key={a.id}>
                     <button onClick={() => abrir(a)} className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-stone-50 ${a.leida_en ? '' : 'bg-marca-50/60'}`}>

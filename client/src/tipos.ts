@@ -725,5 +725,22 @@ export interface EstadoSistema {
   disco: { libre: number; total: number } | null;
   cuentas: { usuario: string; nombre: string; rol: Rol; perfil: string; activo: number; sesiones: number }[];
   correcciones: { id: string; titulo: string; aplicada: boolean }[];
-  respaldos: { archivo: string; bytes: number; fecha: string }[];
+  respaldos: { archivo: string; tipo: 'diario' | 'actualizacion' | 'otro'; bytes: number; fecha: string }[];
+  respaldo_diario: RespaldoDiario;
+}
+
+/** Respaldo diario automático de la carpeta de datos y su copia en Google Drive. */
+export interface RespaldoDiario {
+  activo: boolean;
+  hora: string;
+  guardar: number;
+  ultimo: { archivo: string; fecha: string; cuando: string; bytes: number } | null;
+  atrasado: boolean;
+  error: { cuando: string; mensaje: string } | null;
+  drive: {
+    autorizado: boolean;
+    carpeta: string;
+    ultimo: { archivo: string; cuando: string } | null;
+    error: { cuando: string; mensaje: string } | null;
+  };
 }

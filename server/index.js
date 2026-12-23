@@ -4,6 +4,7 @@ import { app } from './app.js';
 import { revisarProgramacion } from './lib/envios.js';
 import { recordatoriosDeVisitas } from './lib/avisos.js';
 import { aplicarCorrecciones } from './lib/correcciones.js';
+import { describirResultado, respaldoDiario } from './lib/respaldos.js';
 
 function noPudoIniciar(e) {
   if (e.code === 'EADDRINUSE') {
@@ -51,4 +52,13 @@ app.listen(...direccion, (error) => {
   const recordar = () => { try { recordatoriosDeVisitas(); } catch (e) { console.error('Recordatorios de visitas:', e.message); } };
   setTimeout(recordar, 5_000);
   setInterval(recordar, 60_000).unref();
+
+  // Respaldo diario de la carpeta de datos y su copia en Google Drive: se revisa cada 5 minutos si toca (lib/respaldos.js).
+  if (config.respaldo.activo) {
+    const respaldar = () => respaldoDiario()
+      .then((r) => r && console.log(`Respaldo diario: ${describirResultado(r)}`))
+      .catch((e) => console.error('Respaldo diario:', e.message));
+    setTimeout(respaldar, 60_000);
+    setInterval(respaldar, 5 * 60_000).unref();
+  }
 });
