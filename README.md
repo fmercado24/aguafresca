@@ -447,6 +447,24 @@ modifica los archivos que él mismo sube, no el resto de la cuenta. Desde entonc
 **Respaldos Agua Fresca** de esa cuenta, donde también quedan los últimos 30 (los más antiguos van a la papelera de Drive).
 Con el mismo `--drive` se autoriza otra cuenta o se deja de copiar.
 
+**ID de cliente propio.** El script pregunta por un «ID de cliente»: es lo que identifica ante Google al programa que pide
+la autorización. El que trae rclone lo comparten todos sus usuarios, y a veces Google lo frena (*Error 403:
+rate_limit_exceeded*). Lo estable es crear uno propio, gratis, una sola vez, con la misma cuenta de Google donde quedarán
+los respaldos:
+
+1. Entre a [console.cloud.google.com](https://console.cloud.google.com) y cree un proyecto nuevo (por ejemplo
+   «Respaldos Agua Fresca»). Déjelo seleccionado.
+2. **APIs y servicios → Biblioteca**: busque **Google Drive API** y presione **Habilitar**.
+3. **Google Auth Platform** (o «Pantalla de consentimiento de OAuth») → **Comenzar**. Nombre de la app: «Respaldos Agua
+   Fresca»; correo de asistencia y de contacto: el de la cuenta; público: **Externo**.
+4. En **Público**, presione **Publicar app** para que quede **En producción**. Si queda «En prueba», Google corta la
+   autorización cada 7 días y los respaldos dejan de copiarse. Con solo el permiso `drive.file` no hace falta que Google
+   verifique la app.
+5. En **Clientes → Crear cliente**, elija el tipo **App de escritorio** y póngale un nombre. Copie el **ID de cliente**
+   (termina en `.apps.googleusercontent.com`) y el **secreto del cliente**.
+6. En el servidor, ejecute `--drive` y pegue el ID y el secreto cuando los pida; el secreto no se ve al pegarlo. Si al
+   autorizar Google advierte que la app no está verificada, es la de la empresa: elija **Avanzado** y luego **Ir a…**.
+
 **Si algo falla** (el respaldo, o la copia porque Google rechazó la autorización, no hay conexión o Drive se llenó), el super
 administrador recibe un aviso en la campana (y en el celular, si activó los avisos) y el sistema reintenta cada hora. El
 estado se ve en **Configuración → Sistema** y con `./iniciar-server.sh --estado`.

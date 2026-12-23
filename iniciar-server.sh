@@ -495,6 +495,24 @@ por_ssh() {
   grep -qE '\([0-9a-fA-F.:]+\)' <<<"$(who -m 2>/dev/null || true)"
 }
 
+orden_drive() { if [ "$DUENO" = root ]; then echo "sudo ./iniciar-server.sh --drive"; else echo "./iniciar-server.sh --drive"; fi; }
+
+# rclone recibe la autorización de Google en el puerto 53682 de este servidor: tiene que estar libre.
+revisar_puerto_drive() {
+  local ocupado
+  ocupado="$(ss -Hltnp 'sport = :53682' 2>/dev/null || true)"
+  [ -n "$ocupado" ] || return 0
+  case "$ocupado" in
+    *'"ssh"'*)
+      error "En este servidor hay una conexión  ssh -L 53682:…  abierta: se conectó por SSH desde el mismo servidor, y el túnel tiene que partir desde su computador. Cierre esa conexión con  exit  (hasta volver a la sesión de la que partió), conéctese desde PowerShell de su computador y ejecute de nuevo:  $(orden_drive)" ;;
+    *'"rclone"'*)
+      error "Ya hay una autorización de Google Drive esperando (de un intento anterior, quizás en otra ventana). Ciérrela con Ctrl + C en esa ventana o con  sudo pkill -f 'rclone config create'  y ejecute de nuevo:  $(orden_drive)" ;;
+    *)
+      echo "$ocupado" | sed 's/^/  /'
+      error "Otro programa está usando el puerto 53682, que se necesita para la autorización (arriba está cuál). Ciérrelo y ejecute de nuevo:  $(orden_drive)" ;;
+  esac
+}
+
 # Una autorización que no se terminó deja la cuenta guardada sin token.
 drive_autorizado() {
   command -v rclone >/dev/null 2>&1 && grep -q '^token = .' <<<"$(rclone config show "$REMOTO_DRIVE" 2>/dev/null || true)"
@@ -539,13 +557,13 @@ configurar_drive() {
   # Google entrega la autorización a la dirección http://127.0.0.1:53682 del navegador: con el túnel de SSH esa
   # dirección llega a este servidor.
   if ! por_ssh; then
-    local ip usuario="$DUENO" orden="./iniciar-server.sh --drive"
+    local ip usuario="$DUENO" orden
+    orden="$(orden_drive)"
     ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
     # Si el sistema quedó instalado como root, se entra por SSH con el usuario normal (root no puede) y se usa sudo.
     if [ "$DUENO" = root ]; then
       usuario="${SUDO_USER:-}"
       { [ -n "$usuario" ] && [ "$usuario" != root ]; } || usuario="SU_USUARIO"
-      orden="sudo ./iniciar-server.sh --drive"
     fi
     cat <<EOF
 
@@ -565,6 +583,29 @@ EOF
     [ ${#SUDO[@]} -eq 0 ] || sudo -v || error "No se pudo usar sudo con este usuario."
     instalar_rclone
   fi
+  revisar_puerto_drive
+
+  # El "ID de cliente" identifica ante Google al programa que pide la autorización. El que trae rclone lo comparten
+  # todos sus usuarios y a veces llega al límite de Google ("Error 403: rate_limit_exceeded"): conviene uno propio.
+  local id_cliente="" secreto="" cliente=()
+  cat <<EOF
+
+Google pide un "ID de cliente" para autorizar. El que trae rclone lo comparten todos sus usuarios y a veces llega al
+límite de Google ("Error 403: rate_limit_exceeded"). Lo más estable es uno propio de la empresa: cómo crearlo está en
+el README, sección Respaldo ("ID de cliente propio").
+
+EOF
+  read -r -p "ID de cliente propio (termina en .apps.googleusercontent.com; Enter = usar el de rclone): " id_cliente || id_cliente=""
+  id_cliente="${id_cliente// /}"
+  if [ -n "$id_cliente" ]; then
+    [[ "$id_cliente" =~ ^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$ ]] \
+      || error "Ese ID de cliente no parece válido: debe terminar en .apps.googleusercontent.com"
+    read -r -s -p "Secreto del cliente (no se ve al escribirlo o pegarlo): " secreto || secreto=""
+    echo
+    secreto="${secreto// /}"
+    [ -n "$secreto" ] || error "Falta el secreto del cliente."
+    cliente=("client_id=$id_cliente" "client_secret=$secreto")
+  fi
   cat <<EOF
 
 Ahora hay que autorizar al servidor en la cuenta de Google donde quedarán las copias:
@@ -573,13 +614,16 @@ Ahora hay que autorizar al servidor en la cuenta de Google donde quedarán las c
      Si el navegador dice que no se puede acceder al sitio, la conexión no tiene el túnel: presione Ctrl + C,
      salga con  exit  y vuelva a conectarse con  ssh -L 53682:127.0.0.1:53682 ...
   3. Ingrese con la cuenta de Google de la empresa y presione "Continuar". Este script seguirá solo.
+     Con un ID de cliente propio, Google puede advertir que la app no está verificada: es la de la empresa, así que
+     elija "Avanzado" y luego "Ir a …".
   El sistema solo podrá ver y modificar los archivos que él mismo sube a Google Drive, no el resto de la cuenta.
 
 EOF
   rclone config delete "$REMOTO_DRIVE" >/dev/null 2>&1 || true
-  if ! rclone config create "$REMOTO_DRIVE" drive scope=drive.file config_is_local=true --no-output || ! drive_autorizado; then
+  if ! rclone config create "$REMOTO_DRIVE" drive scope=drive.file ${cliente[@]+"${cliente[@]}"} config_is_local=true --no-output \
+    || ! drive_autorizado; then
     rclone config delete "$REMOTO_DRIVE" >/dev/null 2>&1 || true
-    error "No se completó la autorización en Google. Vuelva a intentarlo con:  ./iniciar-server.sh --drive"
+    error "No se completó la autorización en Google. Vuelva a intentarlo con:  $(orden_drive)"
   fi
   ok "Google Drive autorizado: los respaldos diarios se copiarán a la carpeta \"$CARPETA_DRIVE\""
   respaldar_ahora
